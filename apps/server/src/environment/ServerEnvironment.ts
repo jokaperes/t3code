@@ -273,6 +273,7 @@ export const make = Effect.gen(function* () {
       hostPressure: true,
       environmentThemes: true,
       usageLimitSources: true,
+      nexusUsageLimitSources: true,
       providerWorkspaceSnapshotsOnDemand: true,
       modelCatalogRefresh: true,
       usagePriceOverrides: true,

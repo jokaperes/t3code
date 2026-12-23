@@ -1208,7 +1208,27 @@ describe("/usage-limits", () => {
           usageLimits: limits,
         }),
       ],
-      sources,
+      [
+        ...sources,
+        // An HTTP or Nexus source has nothing in this panel, so its failure has no place here.
+        {
+          id: UsageLimitSourceId.make("nexus"),
+          kind: "http",
+          label: "Fireworks Nexus",
+          checkedAt: limits.checkedAt,
+          accounts: [],
+          error: "Nexus is signed out.",
+        },
+        // An unread hub may serve this provider.
+        {
+          id: UsageLimitSourceId.make("unread-hub"),
+          kind: "cliproxy",
+          label: "Unread hub",
+          checkedAt: limits.checkedAt,
+          accounts: [],
+          error: "Unreachable.",
+        },
+      ],
       now,
     );
     expect(report?.createdAt).toBe("2026-09-03T12:00:00.000Z");
@@ -1230,7 +1250,7 @@ describe("/usage-limits", () => {
       sourceLabel: "CLI Proxy",
       plan: "Codex OSS",
     });
-    expect(report?.notices).toEqual([]);
+    expect(report?.notices).toEqual(["Unread hub: Unreachable."]);
   });
 
   it("supports a source-only provider and keeps duplicates when the native probe failed", () => {
