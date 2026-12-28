@@ -462,6 +462,7 @@ it.effect.each([
     records: { [signedInKey]: nexusUsage(60, null, 104.2), [otherKey]: nexusUsage(0, 5, 5) },
     expected: {
       kind: "http",
+      label: "Fireworks Nexus",
       quotaAccounts: [{ windows: [{ kind: "monthly", usedPercent: 100 }] }],
     },
   },
