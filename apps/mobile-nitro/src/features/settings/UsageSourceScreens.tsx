@@ -22,7 +22,9 @@ import {
   usageSourceError,
   type UsageSourceForm,
   usageSourceForm,
+  usageSourceDetail,
   usageSourceKindLabel,
+  usageSourceKinds,
   usageSourceLock,
   usageSourceRowNote,
   usageSourceSwitchTargets,
@@ -151,6 +153,7 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
     if (landed) finishLanded();
   }, [landed]);
   const http = form.kind === "http";
+  const nexus = form.kind === "nexus";
   const firstSection =
     targets.listed.length > 1 ||
     targets.failure !== null ||
@@ -234,10 +237,12 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
             footer={
               http
                 ? m(msg("Reads an endpoint the environment can reach."))
-                : m(msg("Shows every account the hub pools."))
+                : nexus
+                  ? m(msg("Reads the plan the Nexus CLI is signed in to on the environment."))
+                  : m(msg("Shows every account the hub pools."))
             }
           >
-            {(["cliproxy", "http"] as const).map((kind) => (
+            {usageSourceKinds(environments.map(({ config }) => config)).map((kind) => (
               <ChoiceRow
                 key={kind}
                 title={usageSourceKindLabel(kind, m)}
@@ -253,14 +258,16 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
           separated
           problem={form.attempted ? problems.get("url") : undefined}
         >
-          <FieldRow
-            label={m(msg("URL"))}
-            placeholder="https://hub.example.ts.net:8318"
-            defaultValue={form.url}
-            verbatim
-            disabled={fixed}
-            onChange={(url) => change({ url })}
-          />
+          {nexus ? null : (
+            <FieldRow
+              label={m(msg("URL"))}
+              placeholder="https://hub.example.ts.net:8318"
+              defaultValue={form.url}
+              verbatim
+              disabled={fixed}
+              onChange={(url) => change({ url })}
+            />
+          )}
           <FieldRow
             label={m(msg("Name"))}
             placeholder={m(msg({ context: "a field that can be left empty" })`Optional`)}
@@ -269,22 +276,24 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
             onChange={(label) => change({ label })}
           />
         </GroupedSection>
-        {secretValueSections(m, {
-          title: http ? m(msg("Bearer token (optional)")) : m(msg("Management key")),
-          setting: {
-            label: http ? m(msg("Bearer token (optional)")) : m(msg("Management key")),
-            description:
-              keyNote ?? m(msg("Stored on the environment and never returned to the app.")),
-            placeholder: undefined,
-            secret: true,
-            stored: storedKey,
-          },
-          draft: form.key,
-          sources: secretSources,
-          problem: form.attempted ? problems.get("key") : undefined,
-          saving: fixed,
-          onChange: (key) => change({ key }),
-        })}
+        {nexus
+          ? null
+          : secretValueSections(m, {
+              title: http ? m(msg("Bearer token (optional)")) : m(msg("Management key")),
+              setting: {
+                label: http ? m(msg("Bearer token (optional)")) : m(msg("Management key")),
+                description:
+                  keyNote ?? m(msg("Stored on the environment and never returned to the app.")),
+                placeholder: undefined,
+                secret: true,
+                stored: storedKey,
+              },
+              draft: form.key,
+              sources: secretSources,
+              problem: form.attempted ? problems.get("key") : undefined,
+              saving: fixed,
+              onChange: (key) => change({ key }),
+            })}
       </SettingsPage>
     </View>
   );
@@ -346,7 +355,7 @@ export function UsageSourceScreen() {
               />
               <StatusRow
                 title={usageSourceKindLabel(row.kind, m)}
-                line={row.url}
+                line={usageSourceDetail(row)}
                 onPress={() => {
                   if (editable.length === 0) {
                     void showReason(m(msg("URL")), row.url);

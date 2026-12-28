@@ -35,15 +35,42 @@ import type { AtomCommandResult } from "./state/runtime.ts";
 type UsageSources = ServerSettings["usageLimitSources"];
 export type UsageSourceKind = UsageLimitSourceConfig["kind"];
 
-export const usageSourceKindLabel = (kind: UsageSourceKind, resolve: M = mSource): string =>
-  kind === "http" ? resolve(msg("HTTP quota source")) : resolve(msg("CLIProxyAPI hub"));
+/** Nexus is read from its CLI, so its address is fixed and it has no key. */
+export const NEXUS_USAGE_SOURCE_URL = "https://nexus.fireworks.ai";
+const NEXUS_USAGE_SOURCE_NAME = "Fireworks Nexus";
+
+export const usageSourceKindLabel = (kind: UsageSourceKind, resolve: M = mSource): string => {
+  switch (kind) {
+    case "cliproxy":
+      return resolve(msg("CLIProxyAPI hub"));
+    case "http":
+      return resolve(msg("HTTP quota source"));
+    case "nexus":
+      return NEXUS_USAGE_SOURCE_NAME;
+  }
+};
+
+/** What tells a source apart from others of its kind. Nexus's fixed address would say nothing. */
+export const usageSourceDetail = ({
+  kind,
+  url,
+}: Pick<UsageLimitSourceConfig, "kind" | "url">): string => (kind === "nexus" ? "Nexus CLI" : url);
+
+/** The kinds that can be added to these environments; older servers refuse Nexus. */
+export const usageSourceKinds = (
+  configs: ReadonlyArray<ProvidersEnvironment["config"] | undefined>,
+): ReadonlyArray<UsageSourceKind> =>
+  configs.some((config) => config?.environment.capabilities.nexusUsageLimitSources === true)
+    ? ["cliproxy", "http", "nexus"]
+    : ["cliproxy", "http"];
 
 /** The name given to a source, or the host it is read from. */
 export const usageSourceName = ({
+  kind,
   label,
   url,
-}: Pick<UsageLimitSourceConfig, "label" | "url">): string =>
-  label?.trim() || parseUrl(url)?.host || url;
+}: Pick<UsageLimitSourceConfig, "kind" | "label" | "url">): string =>
+  label?.trim() || (kind === "nexus" ? NEXUS_USAGE_SOURCE_NAME : (parseUrl(url)?.host ?? url));
 
 /** The ID to save a source under: that of the same one, or one no other source uses. */
 export function usageSourceId(
@@ -92,9 +119,12 @@ export const usageSourceWithUrl = (
   )?.[1];
 
 export const usageSourceUrlTaken = (
-  source: Pick<UsageLimitSourceConfig, "label" | "url">,
+  source: Pick<UsageLimitSourceConfig, "kind" | "label" | "url">,
   resolve: M = mSource,
-): string => resolve(msg`${{ name: usageSourceName(source) }} already uses this URL.`);
+): string =>
+  source.kind === "nexus"
+    ? resolve(msg`${{ name: usageSourceName(source) }} is already added.`)
+    : resolve(msg`${{ name: usageSourceName(source) }} already uses this URL.`);
 
 /** Why a source can't be saved with this key, or null when it can. */
 export function usageSourceKeyProblem(
@@ -109,7 +139,7 @@ export function usageSourceKeyProblem(
       ),
     );
   }
-  if (kind === "http" || key.value !== "") return null;
+  if (kind !== "cliproxy" || key.value !== "") return null;
   return key.leftBehind
     ? usageSourceKeyNote(kind, resolve)
     : resolve(msg("Enter the management key."));
@@ -176,7 +206,7 @@ export function buildUsageSourceRows(
     [...found].map(([key, cells]): UsageSourceRow => {
       const { kind, url } = cells[0]!.source;
       const label = cells.map(({ source }) => source.label?.trim()).find(Boolean);
-      const name = usageSourceName({ label, url });
+      const name = usageSourceName({ kind, label, url });
       return {
         key,
         kind,
@@ -184,7 +214,7 @@ export function buildUsageSourceRows(
         cells,
         name,
         // Two unnamed sources on one host only differ in their address.
-        grid: { name, detail: url },
+        grid: { name, detail: usageSourceDetail({ kind, url }) },
         states: new Map<EnvironmentId, MatrixState>([
           ...unread,
           ...cells.map((cell): readonly [EnvironmentId, MatrixState] => [
@@ -207,7 +237,10 @@ export function usageSourceRowNote(
 ): { readonly tone: "danger" | "muted"; readonly text: string } {
   const error = cells.map(usageSourceError).find((text) => text !== undefined);
   return error === undefined
-    ? { tone: "muted", text: `${usageSourceKindLabel(kind, resolve)} · ${url}` }
+    ? {
+        tone: "muted",
+        text: `${usageSourceKindLabel(kind, resolve)} · ${usageSourceDetail({ kind, url })}`,
+      }
     : { tone: "danger", text: error };
 }
 
@@ -315,7 +348,11 @@ export function usageSourceView(
         : [];
     }),
     ready: ({ config }) => config !== null,
-    lock: (environment) => usageSourceLock(environment, cellOn(environment)?.id),
+    lock: (environment) =>
+      usageSourceLock(environment, cellOn(environment)?.id) ??
+      (form.kind === "nexus" && !usageSourceKinds([environment.config]).includes("nexus")
+        ? resolve(msg("Update T3 Code on this environment to add Nexus."))
+        : null),
     lists: (environment) => editing === null || cellOn(environment) !== undefined,
   });
   const picked = targets.listed.flatMap((entry) => (entry.picked ? [entry.environment] : []));
@@ -330,9 +367,11 @@ export function usageSourceView(
     picked.length === 1
       ? settingSecretSources(picked[0]!.config, saved[0]?.managementKey, resolve)
       : [];
-  const url = form.url.trim();
+  const nexus = form.kind === "nexus";
+  const url = nexus ? NEXUS_USAGE_SOURCE_URL : form.url.trim();
   const label = form.label.trim();
-  const key = secretSettingDraftValue(form.key, secretSources);
+  // One typed for another kind before switching to Nexus is not saved.
+  const key = nexus ? "" : secretSettingDraftValue(form.key, secretSources);
   const managementKey = typeof key === "string" ? key.trim() : key;
   const problems = new Map<UsageSourceProblem, string>();
   const taken = targets.chosen.flatMap(

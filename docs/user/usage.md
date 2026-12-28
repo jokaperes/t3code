@@ -76,12 +76,11 @@ If Claude threads run through the hub, also [set it up to keep Claude's prompt c
 
 ## Show Fireworks Nexus limits
 
-Open **Settings → Providers** (web/desktop) for the environment where you use Nexus, then choose **Usage providers → Add Nexus** and confirm. **Usage → Limits** then shows the session and monthly usage of the account signed in to the [Nexus CLI](https://nexus.fireworks.ai) on that environment, on every client. T3 Code asks the CLI for the numbers, so there is no key to enter.
+Open **Settings → Providers → Usage sources → Add source → Fireworks Nexus** (**Add usage source** on mobile) for the environment where you use Nexus. **Usage → Limits** then shows the session and monthly usage of the account signed in to the [Nexus CLI](https://nexus.fireworks.ai) there. T3 Code asks the CLI for the numbers, so there is no key to enter.
 
 - Install the Nexus CLI on that environment and sign in first. T3 Code looks for `nexus` on `PATH` and in `~/.local/bin`, where Nexus installs it.
-- Browser sign-ins to Nexus expire after 7 days by default. When Limits says Nexus is signed out, run `nexus login` on that environment and refresh.
+- When Limits says Nexus is signed out, run `nexus login` on that environment and refresh.
 - Nexus does not report reset times, and sometimes gives no number for the session or monthly limit. That limit is left out until it does.
-- In the background, T3 Code reads the limits every 5 minutes at most. Refresh to read them now.
 - Each environment with Nexus gets its own entry, even when they share an account.
 
 ## Connect an HTTP quota source

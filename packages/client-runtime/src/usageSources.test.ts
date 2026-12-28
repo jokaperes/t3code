@@ -113,3 +113,35 @@ it("lists a loopback quota source once per environment", () => {
   expect(targets("https://quota.test/quota")).toEqual([["a", "b"]]);
   expect(targets("http://127.0.0.1:9000/quota")).toEqual([["a"], ["b"]]);
 });
+
+it("adds Nexus without an address or key, and only where the server knows it", () => {
+  const environment = (id: string, nexusUsageLimitSources: boolean) =>
+    ({
+      environmentId: EnvironmentId.make(id),
+      label: id,
+      online: true,
+      canManage: true,
+      canWriteSettings: true,
+      config: {
+        environment: { capabilities: { nexusUsageLimitSources } },
+        settings: DEFAULT_SERVER_SETTINGS,
+      },
+    }) as unknown as ProvidersEnvironment;
+  const view = (environments: ReadonlyArray<ProvidersEnvironment>) => {
+    const form = usageSourceForm(environments, null);
+    return usageSourceView(
+      // Left over from a hub typed before the type was switched.
+      { ...form, kind: "nexus", url: "https://hub.test", key: { ...form.key, text: "hub-key" } },
+      environments,
+    );
+  };
+  const current = view([environment("current", true)]);
+  expect(current.targets.chosen).toHaveLength(1);
+  expect(current.source).toEqual({
+    kind: "nexus",
+    url: "https://nexus.fireworks.ai",
+    managementKey: "",
+    enabled: true,
+  });
+  expect(view([environment("older", false)]).targets.chosen).toEqual([]);
+});

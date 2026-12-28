@@ -1349,7 +1349,7 @@ const SETTINGS_ROWS = [
     to: "/settings/providers",
     searchTerms: [
       msg(
-        "usage providers CLIProxyAPI CLI proxy hub HTTP quota subscription limits management key bearer token add edit remove",
+        "usage providers CLIProxyAPI CLI proxy hub Fireworks Nexus HTTP quota subscription limits management key bearer token add edit remove",
       ),
     ],
     providerSettingsOnly: true,

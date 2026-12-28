@@ -1,13 +1,15 @@
 import {
   type UsageSourceKind,
+  usageSourceDetail,
   usageSourceKindLabel,
+  usageSourceKinds,
   usageSourceName,
 } from "@t3tools/client-runtime/usage-sources";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { LinkIcon, NetworkIcon, PlusIcon } from "lucide-react";
+import { LinkIcon, NetworkIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -23,7 +25,7 @@ import {
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
-const KIND_ICONS = { cliproxy: NetworkIcon, http: LinkIcon };
+const KIND_ICONS = { cliproxy: NetworkIcon, http: LinkIcon, nexus: TerminalIcon };
 
 /** Rows that list, add, edit, and remove the places one environment reads usage limits from. */
 export function UsageProviderSettings({
@@ -42,16 +44,22 @@ export function UsageProviderSettings({
   const searchableSetting = useSearchableSetting();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const saveSettings = useSaveEnvironmentSettings(environmentId);
-  const readings = useServerConfigs().get(environmentId)?.usageLimitSources;
+  const config = useServerConfigs().get(environmentId);
+  const readings = config?.usageLimitSources;
   const [editing, setEditing] = useState<UsageSourceTarget | null>(null);
   const [removing, setRemoving] = useState<{
     readonly id: UsageLimitSourceId;
     readonly name: string;
   } | null>(null);
-  const kinds: ReadonlyArray<{ readonly kind: UsageSourceKind; readonly description: string }> = [
-    { kind: "cliproxy", description: gt`Limits of every account a hub pools` },
-    { kind: "http", description: gt`Limits your own endpoint reports as JSON` },
-  ];
+  const descriptions: Readonly<Record<UsageSourceKind, string>> = {
+    cliproxy: gt`Limits of every account a hub pools`,
+    http: gt`Limits your own endpoint reports as JSON`,
+    nexus: gt`Limits of the plan the Nexus CLI is signed in to`,
+  };
+  // An environment has one Nexus CLI, so one source covers it.
+  const kinds = usageSourceKinds([config]).filter(
+    (kind) => kind !== "nexus" || !Object.values(sources).some((source) => source.kind === kind),
+  );
 
   return (
     <>
@@ -66,14 +74,14 @@ export function UsageProviderSettings({
                 <T>Add source</T>
               </MenuTrigger>
               <MenuPopup align="end">
-                {kinds.map(({ kind, description }) => {
+                {kinds.map((kind) => {
                   const Icon = KIND_ICONS[kind];
                   return (
                     <MenuItem key={kind} onClick={() => setEditing({ kind, saved: null })}>
                       <Icon aria-hidden />
                       <span className="grid py-0.5">
                         <span>{usageSourceKindLabel(kind, m)}</span>
-                        <span className="text-xs text-muted-foreground">{description}</span>
+                        <span className="text-xs text-muted-foreground">{descriptions[kind]}</span>
                       </span>
                     </MenuItem>
                   );
@@ -99,7 +107,8 @@ export function UsageProviderSettings({
               name={name}
               detail={
                 <>
-                  {usageSourceKindLabel(source.kind, m)} · <bdi dir="ltr">{source.url}</bdi>
+                  {usageSourceKindLabel(source.kind, m)} ·{" "}
+                  <bdi dir="ltr">{usageSourceDetail(source)}</bdi>
                 </>
               }
               problem={

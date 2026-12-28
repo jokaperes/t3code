@@ -12,6 +12,7 @@ import {
   removeUsageSource,
   setUsageSourceEnabled,
   usageSourceError,
+  usageSourceDetail,
   usageSourceKindLabel,
   usageSourceLock,
   type UsageSourceRow,
@@ -102,7 +103,7 @@ export function SettingsUsageSourceRouteScreen({
               />
               <ListRow
                 label={usageSourceKindLabel(row.kind, m)}
-                description={row.url}
+                description={usageSourceDetail(row)}
                 oneLine
                 onPress={() =>
                   editable.length > 0 ? setEditing(row) : showReason(gt`URL`, row.url)

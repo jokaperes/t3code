@@ -73,7 +73,7 @@ export class UsageLimitSources extends Context.Service<
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
-    /** Reads only the hubs, for a caller that cannot wait for a slow source of another kind. */
+    /** Leaves the slow Nexus CLI alone, for a caller that cannot wait for it. */
     readonly refreshHubs: Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
@@ -193,7 +193,24 @@ export const make = Effect.gen(function* () {
     const resolved = yield* resolveSettingsSecrets(secrets, UsageLimitSourceConfig, config);
     return settingsSecretLiteral(resolved.managementKey);
   });
-  const stateRef = yield* Ref.make<ReadonlyArray<UsageLimitSourceSnapshot>>([]);
+  // Nexus runs a CLI for up to 15 seconds, so it has its own state and lock and holds up no hub.
+  const makeGroup = Effect.fn("UsageLimitSources.makeGroup")(function* (
+    kinds: ReadonlyArray<UsageLimitSourceConfig["kind"]>,
+  ) {
+    return {
+      kinds,
+      state: yield* Ref.make<ReadonlyArray<UsageLimitSourceSnapshot>>([]),
+      // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
+      lock: yield* Semaphore.make(1),
+    };
+  });
+  const hubs = yield* makeGroup(["cliproxy", "http"]);
+  const nexus = yield* makeGroup(["nexus"]);
+  type SourceGroup = typeof hubs;
+  const current = Effect.zipWith(Ref.get(hubs.state), Ref.get(nexus.state), (left, right) => [
+    ...left,
+    ...right,
+  ]);
   const changes = yield* Effect.acquireRelease(
     PubSub.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>(),
     PubSub.shutdown,
@@ -278,54 +295,54 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  // Both groups publish, and the last list sent must be the newest one.
+  const publishLock = yield* Semaphore.make(1);
   const publish = Effect.fn("UsageLimitSources.publish")(function* (
+    group: SourceGroup,
     next: ReadonlyArray<UsageLimitSourceSnapshot>,
   ) {
-    const changed = yield* Ref.modify(stateRef, (previous) =>
+    const changed = yield* Ref.modify(group.state, (previous) =>
       samePlainValue(previous, next) ? [false, previous] : [true, next],
     );
-    if (changed) yield* PubSub.publish(changes, next);
-  });
+    if (changed) yield* PubSub.publish(changes, yield* current);
+  }, publishLock.withPermits(1));
 
-  // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
-  const refreshLock = yield* Semaphore.make(1);
   const refreshSources = Effect.fn("UsageLimitSources.refresh")(
-    function* (scope: "all" | "due" | "hubs") {
+    function* (group: SourceGroup, automatic: boolean) {
       const settings = yield* settingsService.getSettings.pipe(
         Effect.orElseSucceed((): ServerSettings | null => null),
       );
       const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
-        ([, config]) => config.enabled,
+        ([, config]) => config.enabled && group.kinds.includes(config.kind),
       );
-      const previous = yield* Ref.get(stateRef);
+      const previous = yield* Ref.get(group.state);
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       const snapshots = yield* Effect.forEach(
         entries,
         ([id, config]) => {
-          const last = previous.find((source) => source.id === id);
-          if (scope === "hubs" && config.kind !== "cliproxy") return Effect.succeed(last);
-          const keep =
-            scope === "due" &&
-            config.kind !== "http" &&
-            last !== undefined &&
-            now - Date.parse(last.checkedAt) < COSTLY_AUTOMATIC_READ_INTERVAL_MS;
-          return keep ? Effect.succeed(last) : readSource(id as UsageLimitSourceId, config);
+          const last =
+            automatic && config.kind !== "http"
+              ? previous.find((source) => source.id === id)
+              : undefined;
+          return last && now - Date.parse(last.checkedAt) < COSTLY_AUTOMATIC_READ_INTERVAL_MS
+            ? Effect.succeed(last)
+            : readSource(id as UsageLimitSourceId, config);
         },
         { concurrency: "unbounded" },
       );
-      yield* publish(
-        keepLastGoodReadings(
-          yield* Ref.get(stateRef),
-          snapshots.filter((snapshot) => snapshot !== undefined),
-        ),
-      );
+      yield* publish(group, keepLastGoodReadings(yield* Ref.get(group.state), snapshots));
     },
-    refreshLock.withPermits(1),
+    (effect, group) => group.lock.withPermits(1)(effect),
     Effect.ignoreCause({ log: true }),
   );
-  const refresh = refreshSources("all");
-  const refreshHubs = refreshSources("hubs");
-  const automaticRefresh = refreshSources("due");
+  const refreshAll = (automatic: boolean) =>
+    Effect.all([refreshSources(hubs, automatic), refreshSources(nexus, automatic)], {
+      concurrency: "unbounded",
+      discard: true,
+    });
+  const refresh = refreshAll(false);
+  const refreshHubs = refreshSources(hubs, false);
+  const automaticRefresh = refreshAll(true);
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -352,10 +369,13 @@ export const make = Effect.gen(function* () {
     );
     // A redemption changes the reading, so a refused re-read must not bring back the one before it.
     const snapshot = yield* readSource(input.sourceId, config);
-    const previous = yield* Ref.get(stateRef);
-    yield* publish(previous.map((source) => (source.id === input.sourceId ? snapshot : source)));
+    const previous = yield* Ref.get(hubs.state);
+    yield* publish(
+      hubs,
+      previous.map((source) => (source.id === input.sourceId ? snapshot : source)),
+    );
     return result;
-  }, refreshLock.withPermits(1));
+  }, hubs.lock.withPermits(1));
 
   const emptyWatchedSettings = {
     usageLimitSources: {} as ServerSettings["usageLimitSources"],
@@ -422,7 +442,7 @@ export const make = Effect.gen(function* () {
   yield* refresh.pipe(Effect.forkScoped);
 
   return {
-    current: Ref.get(stateRef),
+    current,
     consumeResetCredit,
     refresh,
     refreshHubs,
@@ -430,7 +450,7 @@ export const make = Effect.gen(function* () {
       return Stream.unwrap(
         Effect.gen(function* () {
           const subscription = yield* PubSub.subscribe(changes);
-          const snapshot = yield* Ref.get(stateRef);
+          const snapshot = yield* current;
           return Stream.concat(Stream.make(snapshot), Stream.fromSubscription(subscription)).pipe(
             Stream.changesWith((previous, next) => samePlainValue(previous, next)),
           );

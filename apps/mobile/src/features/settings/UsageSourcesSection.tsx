@@ -9,6 +9,7 @@ import {
   type UsageSourceForm,
   usageSourceForm,
   usageSourceKindLabel,
+  usageSourceKinds,
   usageSourceLock,
   type UsageSourceRow,
   usageSourceRowNote,
@@ -122,6 +123,7 @@ export function UsageSourceSheet(props: {
   const change = (patch: Partial<UsageSourceForm>) =>
     setForm((current) => ({ ...current, ...patch }));
   const http = form.kind === "http";
+  const nexus = form.kind === "nexus";
   const save = async () => {
     Keyboard.dismiss();
     if (saving) return;
@@ -202,10 +204,12 @@ export function UsageSourceSheet(props: {
             footer={
               http
                 ? gt`Reads an endpoint the environment can reach.`
-                : gt`Shows every account the hub pools.`
+                : nexus
+                  ? gt`Reads the plan the Nexus CLI is signed in to on the environment.`
+                  : gt`Shows every account the hub pools.`
             }
           >
-            {(["cliproxy", "http"] as const).map((kind) => (
+            {usageSourceKinds(environments.map(({ config }) => config)).map((kind) => (
               <ListChoiceRow
                 key={kind}
                 label={usageSourceKindLabel(kind, m)}
@@ -217,15 +221,17 @@ export function UsageSourceSheet(props: {
           </ListSection>
         ) : null}
         <ListSection separated problem={form.attempted ? problems.get("url") : undefined}>
-          <ListInputRow
-            label={gt`URL`}
-            accessibilityLabel={http ? gt`Endpoint URL` : gt`Hub URL`}
-            keyboard="url"
-            placeholder="https://hub.example.ts.net:8318"
-            value={form.url}
-            disabled={fixed}
-            onChangeText={(url) => change({ url })}
-          />
+          {nexus ? null : (
+            <ListInputRow
+              label={gt`URL`}
+              accessibilityLabel={http ? gt`Endpoint URL` : gt`Hub URL`}
+              keyboard="url"
+              placeholder="https://hub.example.ts.net:8318"
+              value={form.url}
+              disabled={fixed}
+              onChangeText={(url) => change({ url })}
+            />
+          )}
           <ListInputRow
             label={gt`Name`}
             accessibilityLabel={gt`Name (optional)`}
@@ -235,21 +241,23 @@ export function UsageSourceSheet(props: {
             onChangeText={(label) => change({ label })}
           />
         </ListSection>
-        <SecretValueSections
-          title={http ? gt`Bearer token (optional)` : gt`Management key`}
-          setting={{
-            label: http ? gt`Bearer token (optional)` : gt`Management key`,
-            description: keyNote ?? gt`Stored on the environment and never returned to the app.`,
-            placeholder: undefined,
-            secret: true,
-            stored: storedKey,
-          }}
-          draft={form.key}
-          sources={secretSources}
-          problem={form.attempted ? problems.get("key") : undefined}
-          saving={fixed}
-          onChange={(key) => change({ key })}
-        />
+        {nexus ? null : (
+          <SecretValueSections
+            title={http ? gt`Bearer token (optional)` : gt`Management key`}
+            setting={{
+              label: http ? gt`Bearer token (optional)` : gt`Management key`,
+              description: keyNote ?? gt`Stored on the environment and never returned to the app.`,
+              placeholder: undefined,
+              secret: true,
+              stored: storedKey,
+            }}
+            draft={form.key}
+            sources={secretSources}
+            problem={form.attempted ? problems.get("key") : undefined}
+            saving={fixed}
+            onChange={(key) => change({ key })}
+          />
+        )}
       </SheetFormScrollView>
     </Sheet>
   );

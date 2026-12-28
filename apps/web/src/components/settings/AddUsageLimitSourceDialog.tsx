@@ -1,5 +1,6 @@
 import { secretForUrl } from "@t3tools/client-runtime/secret-request";
 import {
+  NEXUS_USAGE_SOURCE_URL,
   type UsageSourceKind,
   usageSourceId,
   usageSourceKeyNote,
@@ -75,7 +76,8 @@ export function UsageLimitSourceDialog({
   const [saving, setSaving] = useState(false);
 
   const http = kind === "http";
-  const url = urlDraft.trim();
+  const nexus = kind === "nexus";
+  const url = nexus ? NEXUS_USAGE_SOURCE_URL : urlDraft.trim();
   // The live entry: another client can change or remove it while this is open.
   const current =
     saved !== null && Object.hasOwn(sources, saved.id) ? sources[saved.id] : undefined;
@@ -132,13 +134,20 @@ export function UsageLimitSourceDialog({
               ? gt`Edit ${{ name: usageSourceName(saved.source) }}`
               : http
                 ? gt`Add an HTTP quota source`
-                : gt`Add a CLIProxyAPI hub`}
+                : nexus
+                  ? gt`Add Fireworks Nexus`
+                  : gt`Add a CLIProxyAPI hub`}
           </DialogTitle>
           <DialogDescription>
             {http ? (
               <T>
                 Shows the limits an endpoint reports. <Var>{environmentLabel}</Var> reads it and
                 stores the token.
+              </T>
+            ) : nexus ? (
+              <T>
+                Shows the plan limits of the account signed in to the Nexus CLI on{" "}
+                <Var>{environmentLabel}</Var>. There is no key to enter.
               </T>
             ) : (
               <T>
@@ -159,46 +168,50 @@ export function UsageLimitSourceDialog({
             }}
           >
             <fieldset disabled={saving} className="contents">
-              <div className="grid gap-1.5">
-                <Label htmlFor="usage-source-url">
-                  {http ? <T>Endpoint URL</T> : <T>Hub URL</T>}
-                </Label>
-                <Input
-                  id="usage-source-url"
-                  dir="ltr"
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={
-                    http ? "https://example.com/quota.json" : "https://hub.example.ts.net:8318"
-                  }
-                  value={urlDraft}
-                  aria-invalid={attempted && urlProblem !== null}
-                  onChange={(event) => setUrlDraft(event.target.value)}
-                  autoFocus
-                />
-                <FieldProblem>{attempted ? urlProblem : null}</FieldProblem>
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="usage-source-key">{keyLabel}</Label>
-                <SecretSourceInput
-                  id="usage-source-key"
-                  aria-label={keyLabel}
-                  aria-invalid={attempted && keyProblem !== null}
-                  value={keyDraft}
-                  configured={key.stored}
-                  sources={secretSources}
-                  environmentId={environmentId}
-                  onChange={(event) => setKeyDraft(event.target.value)}
-                  onSecretChange={(secret) => setKeyDraft(secret ?? "")}
-                  onValidityChange={setKeyValid}
-                />
-                {attempted && keyProblem !== null ? (
-                  <FieldProblem>{keyProblem}</FieldProblem>
-                ) : key.leftBehind && keyDraft === "" ? (
-                  <p className="text-xs text-muted-foreground">{usageSourceKeyNote(kind, m)}</p>
-                ) : null}
-              </div>
+              {nexus ? null : (
+                <>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="usage-source-url">
+                      {http ? <T>Endpoint URL</T> : <T>Hub URL</T>}
+                    </Label>
+                    <Input
+                      id="usage-source-url"
+                      dir="ltr"
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={
+                        http ? "https://example.com/quota.json" : "https://hub.example.ts.net:8318"
+                      }
+                      value={urlDraft}
+                      aria-invalid={attempted && urlProblem !== null}
+                      onChange={(event) => setUrlDraft(event.target.value)}
+                      autoFocus
+                    />
+                    <FieldProblem>{attempted ? urlProblem : null}</FieldProblem>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="usage-source-key">{keyLabel}</Label>
+                    <SecretSourceInput
+                      id="usage-source-key"
+                      aria-label={keyLabel}
+                      aria-invalid={attempted && keyProblem !== null}
+                      value={keyDraft}
+                      configured={key.stored}
+                      sources={secretSources}
+                      environmentId={environmentId}
+                      onChange={(event) => setKeyDraft(event.target.value)}
+                      onSecretChange={(secret) => setKeyDraft(secret ?? "")}
+                      onValidityChange={setKeyValid}
+                    />
+                    {attempted && keyProblem !== null ? (
+                      <FieldProblem>{keyProblem}</FieldProblem>
+                    ) : key.leftBehind && keyDraft === "" ? (
+                      <p className="text-xs text-muted-foreground">{usageSourceKeyNote(kind, m)}</p>
+                    ) : null}
+                  </div>
+                </>
+              )}
               <div className="grid gap-1.5">
                 <Label htmlFor="usage-source-label">
                   <T>Name (optional)</T>
@@ -207,12 +220,14 @@ export function UsageLimitSourceDialog({
                   id="usage-source-label"
                   placeholder={
                     usageSourceUrlProblem(url) === null
-                      ? usageSourceName({ url })
+                      ? usageSourceName({ kind, url })
                       : gt`If empty, uses the host name`
                   }
                   value={label}
                   onChange={(event) => setLabel(event.target.value)}
+                  autoFocus={nexus}
                 />
+                {nexus ? <FieldProblem>{attempted ? urlProblem : null}</FieldProblem> : null}
               </div>
               <FieldProblem>
                 {removed ? gt`This usage source no longer exists.` : null}

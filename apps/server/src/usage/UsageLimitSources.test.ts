@@ -570,6 +570,47 @@ it.effect.each([
   }),
 );
 
+it.effect("a hung Nexus CLI holds up no other source", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const hung = ChildProcessSpawner.make(() =>
+      Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+    );
+    yield* Effect.gen(function* () {
+      const sources = yield* UsageLimitSources.make;
+      yield* Deferred.await(started);
+      yield* sources.refreshHubs;
+      expect(yield* sources.current).toMatchObject([{ id: "quota", quotaAccounts: [] }]);
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, hung));
+  }).pipe(
+    Effect.provide(
+      layerUsageTestEnv(
+        {
+          usageLimitSources: {
+            [UsageLimitSourceId.make("nexus")]: {
+              kind: "nexus",
+              url: "https://nexus.fireworks.ai",
+              managementKey: "",
+              enabled: true,
+            },
+            [UsageLimitSourceId.make("quota")]: {
+              kind: "http",
+              url: "https://quota.test/quota",
+              managementKey: "",
+              enabled: true,
+            },
+          },
+        },
+        HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(request, Response.json({ version: 1, accounts: [] })),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.each([
   {
     name: "earliest refill when every account is spent, each at its latest spent window",
